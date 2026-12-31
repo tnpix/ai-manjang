@@ -1,0 +1,22 @@
+name: build-and-deploy
+on:
+  push: {branches: [main]}
+  workflow_dispatch:
+  schedule: [{cron: "0 21 * * 1"}]
+permissions: {contents: read, pages: write, id-token: write}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: {name: github-pages, url: "${{ steps.d.outputs.page_url }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        uses: actions/configure-pages@v5
+      - run: python3 build.py
+        env:
+          GENRANK_API_KEY: ${{ secrets.GENRANK_API_KEY }}
+          SITE_URL: ${{ steps.p.outputs.base_url }}
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: site}
+      - id: d
+        uses: actions/deploy-pages@v4
