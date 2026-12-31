@@ -4,7 +4,7 @@ import html, json, os, sys, time, urllib.request, urllib.error
 
 BASE = "https://www.genrank.com/api/v2"
 LIMIT = int(os.environ.get("MAX_CATEGORIES", "20"))   # 지수 전체를 다시 배포하지 않도록 일부 업종만
-AGREE = 0.2   # 질문 5번 중 1번 이상 이름이 나오면 '추천한다'로 본다
+AGREE = 0.2   # 5번 중 1번 이상이면 '자주 말한다'로 본다
 SITE = os.environ.get("SITE_URL", "").rstrip("/")
 
 
@@ -33,14 +33,15 @@ def analyze(matrix):
                  for c in row["cells"] if c["model_id"] in ids and c["trials"]}
         if len(rates) < 2:
             continue
-        yes = [m for m, v in rates.items() if v >= AGREE]
+        said = [m for m, v in rates.items() if v > 0]
+        often = [m for m, v in rates.items() if v >= AGREE]
         item = {"name": row["name"], "avg": sum(rates.values()) / len(rates),
-                "who": [ids[m] for m in yes], "n": len(rates)}
-        if len(yes) == len(rates):
+                "said": len(said), "who": [ids[m] for m in often], "n": len(rates)}
+        if len(said) >= len(rates) - 1 and len(said) >= 2:
             agreed.append(item)
-        elif len(yes) == 1:
+        elif len(often) == 1:
             solo.append(item)
-    key = lambda x: -x["avg"]
+    key = lambda x: (-x["said"], -x["avg"])
     return {"ai": list(ids.values()), "agreed": sorted(agreed, key=key)[:5], "solo": sorted(solo, key=key)[:5]}
 
 
@@ -68,7 +69,12 @@ def cards(items, solo=False):
         return '<p class="sub">이번 주에는 해당하는 곳이 없어요.</p>'
     out = []
     for x in items:
-        who = f"{x['who'][0]}만 자주 말해요" if solo else f"AI {x['n']}곳이 모두 말해요"
+        if solo:
+            who = f"{x['who'][0]}만 자주 말해요"
+        elif x["said"] == x["n"]:
+            who = f"AI {x['n']}곳이 모두 말해요"
+        else:
+            who = f"AI {x['n']}곳 중 {x['said']}곳이 말해요"
         out.append(f'<div class="card"><b>{html.escape(x["name"])}</b><div class="sub">{html.escape(who)} · 평균 {round(x["avg"]*100)}%</div></div>')
     return "".join(out)
 
@@ -79,10 +85,10 @@ def render(results, out="site"):
     for r in results:
         name, path = r["name"], f"c/{r['key']}.html"
         top = r["agreed"][0]["name"] if r["agreed"] else None
-        desc = f"{name}: AI가 입을 모아 말하는 곳은 {top}" if top else f"{name}: AI끼리 의견이 갈려요"
+        desc = f"{name}: AI들이 가장 입을 모은 곳은 {top}" if top else f"{name}: AI끼리 의견이 갈려요"
         body = (f'<p><a href="../">처음으로</a></p><h1>{html.escape(name)},<br>AI는 어디를 말할까?</h1>'
                 f'<p class="sub">{html.escape(", ".join(r["ai"]))}에게 물어본 결과예요.</p>'
-                f'<h2>모두가 말한 곳</h2>{cards(r["agreed"])}<h2>한 곳만 말한 곳</h2>{cards(r["solo"], True)}{SHARE}')
+                f'<h2>거의 모두가 말한 곳</h2>{cards(r["agreed"])}<h2>한 곳만 말한 곳</h2>{cards(r["solo"], True)}{SHARE}')
         open(f"{out}/{path}", "w", encoding="utf-8").write(page(path, f"{name} AI 만장일치", desc, body))
         links.append(f'<a class="card" href="{path}"><b>{html.escape(name)}</b><div class="sub">{html.escape(desc.split(": ",1)[1])}</div></a>')
         urls.append(path)
@@ -99,11 +105,16 @@ def main():
     if wanted:
         cats = [c for c in cats if c["key"] in wanted]
     else:
-        cats = sorted(cats, key=lambda c: -(c.get("brands") or 0))[:LIMIT]
+        parents = {c.get("parent_key") for c in cats}
+        leaves = [c for c in cats if c["key"] not in parents and c.get("questions")]
+        print("전체 업종", len(cats), "말단 업종", len(leaves))
+        cats = sorted(leaves, key=lambda c: (-(c.get("questions") or 0), -(c.get("brands") or 0)))[:LIMIT]
     results = []
     for c in cats:
         try:
-            r = analyze(get(f"/categories/{c['key']}/matrix?language=ko"))
+            m = get(f"/categories/{c['key']}/matrix?language=ko")
+            r = analyze(m)
+            print(c["key"], "surfaces", len(r["ai"]), "rows", len(m["rows"]), "agreed", len(r["agreed"]), "solo", len(r["solo"]))
         except Exception as e:  # 한 업종이 실패해도 나머지는 만든다
             print("건너뜀", c["key"], e, file=sys.stderr)
             continue

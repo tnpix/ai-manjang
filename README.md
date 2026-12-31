@@ -14,7 +14,7 @@ GitHub에서는 저장소 Secret `GENRANK_API_KEY` 를 넣고 Pages 소스를 Gi
 - GET /api/v2/categories/{key}/matrix
 
 ## 계산 방법
-점수에 반영되는 AI(role=scored)별로 mentions/trials 가 20% 이상이면 '추천'으로 봅니다.
+점수에 반영되는 AI(role=scored) 중 한 곳을 빼고 모두가 한 번 이상 말하면 '거의 모두', 한 AI만 20% 이상 말하면 '한 곳만'으로 봅니다.
 
 ## AI 도구 사용
 Claude(Anthropic)가 기획안과 코드를 만들었고, 참가자가 검토·등록·제출합니다.
